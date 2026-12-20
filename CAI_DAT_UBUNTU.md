@@ -10,6 +10,15 @@ Tài liệu này dành cho Claude Code chạy trên máy Ubuntu vừa clone repo
 - `research/`, `outputs/`, `sample_file/` là tài liệu thử nghiệm, không cần cho việc chạy.
 - **Chưa từng chạy trên Linux.** Công cụ mới được chạy thử trên Windows 11, CPU. Gặp lỗi thì đọc thông báo, sửa ở phần cài đặt hoặc cấu hình, và ghi lại đã sửa gì.
 
+## File ghi âm không có trên git
+
+Mọi file `.mp3`, `.wav` bị để ngoài repo. Sau khi clone, cần người dùng chép tay hai file sau từ máy Windows (`E:\\audio_factory\\quan_ao_nu\\giong\\nu_ugc_01\\`) vào `quan_ao_nu/giong/nu_ugc_01/`, ví dụ bằng `scp`:
+
+- `mau.wav` (đoạn giọng mẫu)
+- `goc.mp3` (bản ghi gốc, lấy tiếng nền phòng)
+
+Thiếu chúng thì `chay.sh` báo `Thiếu file giọng mẫu`. Vẫn cài được bước 2-4. Không tự thay bằng giọng khác.
+
 ## 1. Công cụ này làm gì
 
 Đọc các file kịch bản `.txt` bằng giọng nhân bản từ một đoạn mẫu (model OmniVoice, tiếng Việt), lưu `.mp3` cạnh file `.txt`.
