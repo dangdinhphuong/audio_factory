@@ -1,0 +1,164 @@
+{
+ "model_load_s": 13.5,
+ "torch_threads": 6,
+ "variants": {
+  "A0": {
+   "segments": [
+    {
+     "text": "Mùa Tết sắp tới các bạn ơi",
+     "pause_ms": 480
+    },
+    {
+     "text": "Cái màu đỏ này nó siêu siêu đẹp luôn ý",
+     "pause_ms": 480
+    },
+    {
+     "text": "Nó không kiểu là chói quá hoặc là không bị sẫm quá",
+     "pause_ms": 480
+    },
+    {
+     "text": "Màu đỏ này nó rất là vừa luôn và nó siêu siêu đẹp luôn mọi người ạ",
+     "pause_ms": 480
+    },
+    {
+     "text": "Nhưng mà đây em là em mua màu đỏ luôn",
+     "pause_ms": 480
+    },
+    {
+     "text": "Bà nào mà chưa thử đó các bạn thử đi",
+     "pause_ms": 480
+    }
+   ],
+   "steps": 32,
+   "inference_s": 564.3,
+   "audio_s": 17.28,
+   "rtf": 32.66,
+   "first_audio_s": 90.5,
+   "peak_ram_gb": 6.75
+  },
+  "A1": {
+   "segments": [
+    {
+     "text": "Mùa Tết sắp tới các bạn ơi",
+     "pause_ms": 480
+    },
+    {
+     "text": "Cái màu đỏ này nó siêu siêu đẹp luôn ý",
+     "pause_ms": 480
+    },
+    {
+     "text": "Nó không kiểu là chói quá hoặc là không bị sẫm quá",
+     "pause_ms": 480
+    },
+    {
+     "text": "Màu đỏ này nó rất là vừa luôn và nó siêu siêu đẹp luôn mọi người ạ",
+     "pause_ms": 480
+    },
+    {
+     "text": "Nhưng mà đây em là em mua màu đỏ luôn",
+     "pause_ms": 480
+    },
+    {
+     "text": "Bà nào mà chưa thử đó các bạn thử đi",
+     "pause_ms": 480
+    }
+   ],
+   "steps": 32,
+   "inference_s": 569.3,
+   "audio_s": 17.36,
+   "rtf": 32.8,
+   "first_audio_s": 90.6,
+   "peak_ram_gb": 6.75
+  },
+  "A2": {
+   "segments": [
+    {
+     "text": "Mùa Tết sắp tới các bạn ơi.",
+     "pause_ms": 200
+    },
+    {
+     "text": "Cái màu đỏ này nó siêu siêu đẹp luôn ý.",
+     "pause_ms": 200
+    },
+    {
+     "text": "Nó không kiểu là chói quá hoặc là không bị sẫm quá.",
+     "pause_ms": 480
+    },
+    {
+     "text": "Màu đỏ này nó rất là vừa luôn và nó siêu siêu đẹp luôn mọi người ạ. Nhưng mà đây em là em mua màu đỏ luôn. Bà nào mà chưa thử đó các bạn thử đi.",
+     "pause_ms": 480
+    }
+   ],
+   "steps": 32,
+   "inference_s": 421.4,
+   "audio_s": 15.58,
+   "rtf": 27.05,
+   "first_audio_s": 90.5,
+   "peak_ram_gb": 6.75
+  },
+  "A3": {
+   "segments": [
+    {
+     "text": "Mùa Tết sắp tới các bạn ơi.",
+     "pause_ms": 120
+    },
+    {
+     "text": "Cái màu đỏ này nó siêu siêu đẹp luôn ý.",
+     "pause_ms": 120
+    },
+    {
+     "text": "Nó không kiểu là chói quá hoặc là không bị sẫm quá.",
+     "pause_ms": 162
+    },
+    {
+     "text": "Màu đỏ này nó rất là vừa luôn và nó siêu siêu đẹp luôn mọi người ạ. Nhưng mà đây em là em mua màu đỏ luôn. Bà nào mà chưa thử đó các bạn thử đi.",
+     "pause_ms": 162
+    }
+   ],
+   "audio_s": 15.1,
+   "extra_inference_s": 0
+  },
+  "F16": {
+   "segments": [
+    {
+     "text": "Mùa Tết sắp tới các bạn ơi.",
+     "pause_ms": 200
+    },
+    {
+     "text": "Cái màu đỏ này nó siêu siêu đẹp luôn ý.",
+     "pause_ms": 200
+    },
+    {
+     "text": "Nó không kiểu là chói quá hoặc là không bị sẫm quá.",
+     "pause_ms": 480
+    },
+    {
+     "text": "Màu đỏ này nó rất là vừa luôn và nó siêu siêu đẹp luôn mọi người ạ. Nhưng mà đây em là em mua màu đỏ luôn. Bà nào mà chưa thử đó các bạn thử đi.",
+     "pause_ms": 480
+    }
+   ],
+   "steps": 16,
+   "inference_s": 211.5,
+   "audio_s": 15.58,
+   "rtf": 13.57,
+   "first_audio_s": 45.3,
+   "peak_ram_gb": 6.75
+  }
+ },
+ "profile": {
+  "version": 1,
+  "sig": [
+   1797776402305138700,
+   3859234
+  ],
+  "duration_s": 43.755,
+  "voice_activity_ratio": 0.934,
+  "pause_count": 9,
+  "pause_ms": {
+   "clause": 120,
+   "sentence": 120,
+   "strong": 140,
+   "paragraph": 162
+  }
+ }
+}

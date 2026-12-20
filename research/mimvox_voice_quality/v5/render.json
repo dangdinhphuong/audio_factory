@@ -1,0 +1,77 @@
+{
+ "model_load_s": 4.1,
+ "seed": 1234,
+ "steps": 32,
+ "configs": {
+  "25": {
+   "chunks": [
+    "Chóc đã ra cái màu cho cái mùa nào hay. Mùa Tết sắp tới các bạn ơi.",
+    "Cái màu đỏ này nó siêu siêu đẹp luôn ý. Nó không kiểu là chói quá hoặc là không bị sẫm quá.",
+    "Kiểu bị dừ đó mọi người ơi. Màu đỏ này nó rất là vừa luôn và nó siêu siêu đẹp luôn mọi người ạ.",
+    "Ê cái chất len là QC nó đẹp sực sụ nha. Bạn này ấy bữa là rất là hot.",
+    "Cái màu yến mạch hoặc là cái màu xanh. Nhưng mà đây em là em mua màu đỏ luôn.",
+    "Để mặc cho cái dịp nào em với dịp Tết. Các bạn ơi. màu đỏ này đẹp lắm.",
+    "Bà nào mà chưa thử đó các bạn thử đi. Cái màu này siêu sáng da luôn.",
+    "Các bạn mặc bên trong thêm 1 cái áo thun nữa. Xong rồi mình phối cái này bên ngoài cũng đẹp.",
+    "đẹp nhau mà không cũng đẹp lắm mọi người ơi. đây mà có chung với xem cái form có bảo hồi sinh mẫu.",
+    "này em thấy là hot mấy bữa nay rồi đây nha. các bạn form rất là vừa luôn mặc lên dáng đúng đẹp luôn à."
+   ],
+   "syllables": [
+    17,
+    22,
+    24,
+    19,
+    19,
+    18,
+    17,
+    21,
+    23,
+    25
+   ],
+   "render_s": 1181.1,
+   "audio_s": 44.82,
+   "rtf": 26.35,
+   "peak_ram_gb": 6.75
+  },
+  "40": {
+   "chunks": [
+    "Chóc đã ra cái màu cho cái mùa nào hay. Mùa Tết sắp tới các bạn ơi. Cái màu đỏ này nó siêu siêu đẹp luôn ý. Nó không kiểu là chói quá hoặc là không bị sẫm quá.",
+    "Kiểu bị dừ đó mọi người ơi. Màu đỏ này nó rất là vừa luôn và nó siêu siêu đẹp luôn mọi người ạ. Ê cái chất len là QC nó đẹp sực sụ nha.",
+    "Bạn này ấy bữa là rất là hot. Cái màu yến mạch hoặc là cái màu xanh. Nhưng mà đây em là em mua màu đỏ luôn. Để mặc cho cái dịp nào em với dịp Tết. Các bạn ơi.",
+    "màu đỏ này đẹp lắm. Bà nào mà chưa thử đó các bạn thử đi. Cái màu này siêu sáng da luôn. Các bạn mặc bên trong thêm 1 cái áo thun nữa.",
+    "Xong rồi mình phối cái này bên ngoài cũng đẹp. đẹp nhau mà không cũng đẹp lắm mọi người ơi. đây mà có chung với xem cái form có bảo hồi sinh mẫu.",
+    "này em thấy là hot mấy bữa nay rồi đây nha. các bạn form rất là vừa luôn mặc lên dáng đúng đẹp luôn à."
+   ],
+   "syllables": [
+    39,
+    35,
+    40,
+    33,
+    33,
+    25
+   ],
+   "render_s": 840.6,
+   "audio_s": 44.24,
+   "rtf": 19.0,
+   "peak_ram_gb": 6.75
+  },
+  "60": {
+   "chunks": [
+    "Chóc đã ra cái màu cho cái mùa nào hay. Mùa Tết sắp tới các bạn ơi. Cái màu đỏ này nó siêu siêu đẹp luôn ý. Nó không kiểu là chói quá hoặc là không bị sẫm quá. Kiểu bị dừ đó mọi người ơi.",
+    "Màu đỏ này nó rất là vừa luôn và nó siêu siêu đẹp luôn mọi người ạ. Ê cái chất len là QC nó đẹp sực sụ nha. Bạn này ấy bữa là rất là hot. Cái màu yến mạch hoặc là cái màu xanh. Nhưng mà đây em là em mua màu đỏ luôn.",
+    "Để mặc cho cái dịp nào em với dịp Tết. Các bạn ơi. màu đỏ này đẹp lắm. Bà nào mà chưa thử đó các bạn thử đi. Cái màu này siêu sáng da luôn. Các bạn mặc bên trong thêm 1 cái áo thun nữa. Xong rồi mình phối cái này bên ngoài cũng đẹp.",
+    "đẹp nhau mà không cũng đẹp lắm mọi người ơi. đây mà có chung với xem cái form có bảo hồi sinh mẫu. này em thấy là hot mấy bữa nay rồi đây nha. các bạn form rất là vừa luôn mặc lên dáng đúng đẹp luôn à."
+   ],
+   "syllables": [
+    46,
+    55,
+    56,
+    48
+   ],
+   "render_s": 676.7,
+   "audio_s": 43.88,
+   "rtf": 15.42,
+   "peak_ram_gb": 6.75
+  }
+ }
+}

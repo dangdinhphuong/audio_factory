@@ -1,0 +1,45 @@
+{
+ "post": {
+  "silence_db": -34.0,
+  "removable_db": -46.0,
+  "guard_ms": 30,
+  "min_pause_ms": 150,
+  "crossfade_ms": 10,
+  "max_normal_pause_ms": 420,
+  "ranges_ms": {
+   "phrase": [
+    80,
+    150
+   ],
+   "comma": [
+    100,
+    180
+   ],
+   "sentence": [
+    220,
+    320
+   ],
+   "question": [
+    230,
+    350
+   ],
+   "exclamation": [
+    200,
+    320
+   ],
+   "transition": [
+    280,
+    400
+   ],
+   "paragraph": [
+    350,
+    450
+   ]
+  },
+  "breath_attenuation_db": 4.0,
+  "breath_fade_ms": 25
+ },
+ "room_tone_db_vs_v4": -12.0,
+ "chunk_syllables": 60,
+ "speed": 1.0
+}

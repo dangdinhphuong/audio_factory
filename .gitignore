@@ -1,0 +1,12 @@
+# repo riêng của MimVox; phần cần dùng đã chép vào quan_ao_nu/cong_cu/engine
+/mimvox/
+# môi trường, model, cache: tải lại được
+.venv/
+**/models/
+__pycache__/
+*.pyc
+.uvcache/
+# riêng của từng máy và file sinh ra khi chạy
+quan_ao_nu/cau_hinh.may.json
+quan_ao_nu/dau_ra/
+quan_ao_nu/.cache/

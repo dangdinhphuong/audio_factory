@@ -1,0 +1,772 @@
+diff --git a/engine/src/mimvox_engine/tts.py b/engine/src/mimvox_engine/tts.py
+index d47deb2..101cd15 100644
+--- a/engine/src/mimvox_engine/tts.py
++++ b/engine/src/mimvox_engine/tts.py
+@@ -25,6 +25,7 @@ from . import (
+     results,
+     rvc,
+     speech,
++    vi_prosody,
+     voices,
+     watermark,
+     zsvc,
+@@ -178,7 +179,8 @@ def _split_sentences(par: str) -> list[str]:
+     out, start = [], 0
+     for m in _SENT_END.finditer(par):
+         head = par[start : m.start()] + m.group(1)
+-        last = re.findall(r"[A-Za-zÀ-ž.]+$", par[start : m.start()])
++        # Vietnamese letters (ơ, ư, ẹ, ộ...) too: without them "đẹp." reads as the one-letter abbreviation "p."
++        last = re.findall(r"[A-Za-zÀ-žƠơƯưḀ-ỿ.]+$", par[start : m.start()])
+         word = last[0].lower().rstrip(".") if last else ""
+         if m.group(1).startswith(".") and (word in _ABBREV or re.fullmatch("[a-zč]", word)):
+             continue  # "Dr. Smith", "J. Smith", "e.g. this"
+@@ -595,7 +597,16 @@ async def tts_generate(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
+     # The clip that will speak and its real language (a foreign one carries its accent into `lang`).
+     ref_fields = await aio.run_io(reflang.fields, ref, lang, choice.accent == "native-us", backend.copies_accent)
+     dropped = marks.dropped(text, backend.marks)
+-    segs = segment_text(text, backend.count_tokens, supported=backend.marks)
++    planned = vi_prosody.enabled(lang)
++    spoken_text = vi_prosody.prepare_text(text) if planned else text
++    segs = segment_text(spoken_text, backend.count_tokens, supported=backend.marks)
++    most = vi_prosody.chunk_syllables() if planned else 0
++    if most and segs:
++        sentences = [s for par in spoken_text.split("\n\n") for s in _split_sentences(par)]
++        segs = [Segment(c, PAUSE_SENTENCE_MS) for c in vi_prosody.chunk_text(sentences, most)]
++    if vi_prosody.pauses_enabled(lang) and segs:
++        profile = await aio.run_io(vi_prosody.VoiceStyleProfile.load, ref)
++        segs = vi_prosody.apply_pauses(segs, profile)
+     if not segs:
+         raise EngineError("bad_request", t("tts.nothing_to_say"))
+     # (no await between the busy check in start_exclusive and taking the slot: the loop makes it atomic)
+@@ -665,11 +676,16 @@ async def tts_cancel(ctx: Context, params: dict[str, Any]) -> dict[str, Any]:
+     return {}
+ 
+ 
+-def _chunk_from(src: str | Path, i: int, last: bool, pause: int, jobdir: Path) -> tuple[np.ndarray, Path, float, int]:
++def _chunk_from(
++    src: str | Path, i: int, last: bool, pause: int, jobdir: Path, paced: list[int] | None = None
++) -> tuple[np.ndarray, Path, float, int]:
+     """IO thread: the final 44.1 kHz chunk ``i`` from a synthesized or converted WAV (pause appended), on disk, and
+     the number of its samples that are speech."""
+     x, sr = au.read_mono(src)
+     x = au.resample(x, sr, au.OUT_SR)
++    if paced:
++        x, join = vi_prosody.shape_chunk(x, au.OUT_SR, paced)
++        pause = join
+     spoken = len(x)
+     if not last:
+         x = np.concatenate([x, au.silence(pause)])
+@@ -772,6 +788,8 @@ async def _generate(
+                 await todo.put((i, path, seg.pause))  # waits while two segments are ahead of the consumer
+             await todo.put(None)
+ 
++        paced = await aio.run_io(vi_prosody.reference_pauses, ref) if vi_prosody.tight_enabled(lang) else None
++
+         async def consume() -> None:
+             async for i, path, pause in aio.queue_items(todo):
+                 src: str | Path = path
+@@ -783,7 +801,9 @@ async def _generate(
+                     await worker.convert(path, src, pth, idx, index_rate, pitch=pitch)
+                 await watermark.mark(src)
+                 last = i == len(segs) - 1
+-                x, chunk, dur, spoken[i] = await aio.run_io(_chunk_from, src, i, last, pause, jobdir)
++                x, chunk, dur, spoken[i] = await aio.run_io(
++                    _chunk_from, src, i, last, pause, jobdir, paced
++                )
+                 chunks[i] = x
+                 now = time.time() - t_start
+                 if not first_chunk_at:
+diff --git a/engine/src/mimvox_engine/vi_post.py b/engine/src/mimvox_engine/vi_post.py
+new file mode 100644
+index 0000000..e8f9548
+--- /dev/null
++++ b/engine/src/mimvox_engine/vi_post.py
+@@ -0,0 +1,196 @@
++"""Assembly of generated Vietnamese chunks: context-dependent pauses, gentle breaths, click-free joins.
++
++A pause is measured on the assembled audio, so the model's own silence at both sides of a join is counted and
++nothing is added on top of it. Only samples that are already very quiet are ever removed.
++"""
++
++from __future__ import annotations
++
++from dataclasses import dataclass, field
++
++import numpy as np
++
++
++@dataclass
++class PostConfig:
++    silence_db: float = -34.0  # 10 ms frames under this (dBFS) count as pause
++    removable_db: float = -46.0  # only frames under this may be cut away
++    guard_ms: int = 30  # kept on both sides of a cut, inside the removable part
++    min_pause_ms: int = 150  # shorter gaps belong to the words
++    crossfade_ms: int = 10
++    max_normal_pause_ms: int = 420
++    ranges_ms: dict[str, tuple[int, int]] = field(
++        default_factory=lambda: {
++            "phrase": (80, 150),
++            "comma": (100, 180),
++            "sentence": (220, 320),
++            "question": (230, 350),
++            "exclamation": (200, 320),
++            "transition": (280, 400),
++            "paragraph": (350, 450),
++        }
++    )
++    breath_attenuation_db: float = 4.0
++    breath_fade_ms: int = 25
++
++
++def frame_db(x: np.ndarray, sr: int) -> np.ndarray:
++    hop = sr // 100
++    n = len(x) // hop
++    return 20 * np.log10(np.sqrt(np.mean(np.square(x[: n * hop].reshape(n, hop), dtype=np.float64), axis=1)) + 1e-12)
++
++
++def _spans(mask: np.ndarray) -> list[tuple[int, int]]:
++    edges = np.diff(np.concatenate([[0], mask.astype(np.int8), [0]]))
++    return [(int(a), int(b)) for a, b in zip(np.flatnonzero(edges == 1), np.flatnonzero(edges == -1), strict=True)]
++
++
++def find_pauses(
++    x: np.ndarray, sr: int, cfg: PostConfig, joins: list[float] | tuple = ()
++) -> list[tuple[float, float]]:
++    """(start, end) seconds of the pauses inside ``x``. A chunk join counts however short its silence is."""
++    db = frame_db(x, sr)
++    return [
++        (a / 100, b / 100)
++        for a, b in _spans(db < cfg.silence_db)
++        if a > 0
++        and b < len(db)
++        and ((b - a) * 10 >= cfg.min_pause_ms or any(a / 100 - 0.05 <= t <= b / 100 + 0.05 for t in joins))
++    ]
++
++
++def trim_edges(x: np.ndarray, sr: int, cfg: PostConfig, keep_ms: int = 60) -> np.ndarray:
++    """Drop only the very quiet samples before the first and after the last sound of a chunk."""
++    loud = np.flatnonzero(frame_db(x, sr) >= cfg.removable_db)
++    if not len(loud):
++        return x[:0]
++    hop, keep = sr // 100, sr * keep_ms // 1000
++    return x[max(0, loud[0] * hop - keep) : min(len(x), (loud[-1] + 1) * hop + keep)]
++
++
++def concatenate(chunks: list[np.ndarray], sr: int, cfg: PostConfig) -> tuple[np.ndarray, list[float]]:
++    """Trimmed chunks end to end; also the time of each join. Both sides of a join are quiet by construction."""
++    parts = [trim_edges(c, sr, cfg) for c in chunks]
++    joins = [float(t) / sr for t in np.cumsum([len(p) for p in parts])[:-1]]
++    return np.concatenate(parts), joins
++
++
++def target_ms(kind: str, existing: int, rank: float, cfg: PostConfig) -> int:
++    """Inside its range a pause stays as the model made it. Outside, it lands in the range according to ``rank``
++    (0..1 among pauses of the same kind), so they do not all become one length."""
++    low, high = cfg.ranges_ms[kind]
++    high = min(high, cfg.max_normal_pause_ms) if kind != "paragraph" else high
++    if low <= existing <= high:
++        return existing
++    if existing > high:
++        return int(low + (high - low) * (0.5 + 0.5 * rank))
++    return int(low + (high - low) * 0.5 * rank)
++
++
++def _cross(a: np.ndarray, b: np.ndarray, n: int) -> np.ndarray:
++    n = min(n, len(a), len(b))
++    if not n:
++        return np.concatenate([a, b])
++    ramp = (0.5 - 0.5 * np.cos(np.linspace(0, np.pi, n))).astype(a.dtype)
++    return np.concatenate([a[:-n], a[-n:] * ramp[::-1] + b[:n] * ramp, b[n:]])
++
++
++def shape_pauses(
++    x: np.ndarray,
++    sr: int,
++    kinds: list[str],
++    joins: list[float],
++    cfg: PostConfig,
++) -> tuple[np.ndarray, list[dict]]:
++    """Bring each pause of ``find_pauses(x)`` to the range of its kind. Silence is only added at a chunk join."""
++    pauses = find_pauses(x, sr, cfg, joins)
++    if len(kinds) != len(pauses):
++        raise ValueError("one kind per pause is needed")
++    have = [round((b - a) * 1000) for a, b in pauses]
++    db = frame_db(x, sr)
++    hop, guard, cross = sr // 100, sr * cfg.guard_ms // 1000, sr * cfg.crossfade_ms // 1000
++    out, at, log = x[:0], 0, []
++    for i, ((a, b), kind) in enumerate(zip(pauses, kinds, strict=True)):
++        same = sorted(have[j] for j, k in enumerate(kinds) if k == kind)
++        rank = same.index(have[i]) / max(1, len(same) - 1)
++        want = target_ms(kind, have[i], rank, cfg)
++        is_join = any(a - 0.05 <= t <= b + 0.05 for t in joins)
++        delta = sr * (want - have[i]) // 1000
++        entry = {"start": a, "end": b, "kind": kind, "join": is_join, "before_ms": have[i], "target_ms": want}
++        done = 0
++        if delta < 0:
++            first, last = round(a * 100), round(b * 100)
++            core = max(_spans(db[first:last] < cfg.removable_db), key=lambda s: s[1] - s[0], default=(0, 0))
++            lo = (first + core[0]) * hop + guard
++            hi = (first + core[1]) * hop - guard
++            cut = min(-delta, hi - lo - cross)
++            if cut > 0:
++                start = lo + (hi - lo - cut - cross) // 2
++                out = _cross(np.concatenate([out, x[at : start + cross]]), x[start + cross + cut :][:cross], cross)
++                at, done = start + cut + 2 * cross, -cut
++        elif delta > 0 and is_join:
++            middle = int((a + b) / 2 * sr)
++            out = np.concatenate([out, x[at:middle], np.zeros(delta, x.dtype)])
++            at, done = middle, delta
++        log.append({**entry, "after_ms": have[i] + round(done * 1000 / sr)})
++    return np.concatenate([out, x[at:]]), log
++
++
++def _voiced(frame: np.ndarray, sr: int) -> float:
++    """Height of the autocorrelation peak in the pitch range: near 1 for a vowel, low for breath and fricatives."""
++    frame = frame - frame.mean()
++    size = 2 * len(frame)
++    ac = np.fft.irfft(np.abs(np.fft.rfft(frame, size)) ** 2)
++    if ac[0] <= 0:
++        return 0.0
++    return float(ac[sr // 500 : sr // 75].max() / ac[0])
++
++
++def find_breaths(x: np.ndarray, sr: int, cfg: PostConfig) -> list[dict]:
++    """Unvoiced, mid-level sound in the core of a pause (``guard_ms`` in from both edges, so no onset or final is
++    touched). Word timestamps are not used: a recogniser stretches words over pauses. ``high`` confidence needs a
++    spectrum below the hiss of s and x."""
++    db = frame_db(x, sr)
++    hop, size, guard = sr // 100, sr * 30 // 1000, cfg.guard_ms // 10
++    found = []
++    for p, q in find_pauses(x, sr, cfg):
++        first, last = round(p * 100) + guard, round(q * 100) - guard
++        mask = np.zeros(max(0, last - first), bool)
++        for i in range(first, last):
++            frame = x[i * hop : i * hop + size].astype(np.float64)
++            if db[i] > cfg.removable_db - 4 and len(frame) == size and _voiced(frame, sr) < 0.35:
++                mask[i - first] = True
++        for a, b in _spans(mask):
++            if b - a < 8:
++                continue
++            part = x[(first + a) * hop : (first + b) * hop].astype(np.float64)
++            power = np.abs(np.fft.rfft(part * np.hanning(len(part)))) ** 2 + 1e-12
++            centroid = float((np.fft.rfftfreq(len(part), 1 / sr) * power).sum() / power.sum())
++            found.append(
++                {
++                    "start": (first + a) / 100,
++                    "end": (first + b) / 100,
++                    "level_db": float(20 * np.log10(np.sqrt(np.mean(part**2)) + 1e-12)),
++                    "centroid_hz": centroid,
++                    "confidence": "high" if centroid < 4500 else "low",
++                }
++            )
++    return found
++
++
++def attenuate(x: np.ndarray, sr: int, regions: list[dict], cfg: PostConfig) -> np.ndarray:
++    """Lower only the high-confidence regions, through a smooth gain envelope."""
++    gain = np.ones(len(x))
++    low = 10 ** (-cfg.breath_attenuation_db / 20)
++    fade = sr * cfg.breath_fade_ms // 1000
++    for r in regions:
++        if r["confidence"] != "high":
++            continue
++        a, b = int(r["start"] * sr), min(len(x), int(r["end"] * sr))
++        n = min(fade, (b - a) // 2)
++        env = np.full(b - a, low)
++        ramp = 0.5 - 0.5 * np.cos(np.linspace(0, np.pi, n))
++        env[:n] = 1 - (1 - low) * ramp
++        env[len(env) - n :] = low + (1 - low) * ramp
++        gain[a:b] = np.minimum(gain[a:b], env)
++    return (x * gain).astype(x.dtype)
+diff --git a/engine/src/mimvox_engine/vi_prosody.py b/engine/src/mimvox_engine/vi_prosody.py
+new file mode 100644
+index 0000000..2602d02
+--- /dev/null
++++ b/engine/src/mimvox_engine/vi_prosody.py
+@@ -0,0 +1,306 @@
++"""Opt-in Vietnamese phrasing (``MIMVOX_VI_PROSODY=1``) and, separately, pause planning (``MIMVOX_VI_PAUSES=1``).
++
++It only changes punctuation, the joining of lines and the silence between segments: never a word, so tones are
++untouched. OmniVoice takes no pitch, energy or emotion input, so none is planned here.
++"""
++
++from __future__ import annotations
++
++import json
++import os
++import re
++from dataclasses import asdict, dataclass
++from pathlib import Path
++
++import numpy as np
++import soundfile as sf
++
++PROFILE_VERSION = 1
++MIN_PAUSES = 4  # fewer measured pauses than this say nothing about a speaker's habit
++
++_FINAL = re.compile(r"(?<!\w)(ạ|nha|nhé|nhá|ơi)(?![\w,.;:!?…])(?=\s+\w)", re.IGNORECASE)
++_BEFORE = re.compile(
++    r"(?<=\w)\s+(?=(?:nhưng mà|xong rồi|cho nên|thế nên|tại vì|bởi vì|thế nhưng|tuy nhiên)(?!\w))", re.IGNORECASE
++)
++_END = (".", "!", "?", "…", ",", ";", ":")
++
++
++def enabled(lang: str) -> bool:
++    return lang == "vi" and os.environ.get("MIMVOX_VI_PROSODY", "") == "1"
++
++
++def pauses_enabled(lang: str) -> bool:
++    return lang == "vi" and os.environ.get("MIMVOX_VI_PAUSES", "") == "1"
++
++
++def prepare_text(text: str) -> str:
++    """Punctuate unpunctuated lines and join consecutive lines; only a blank line stays a paragraph break.
++
++    A newline is a paragraph end to the engine (a long pause), so it must not survive inside a paragraph.
++    """
++    out = []
++    for block in re.split(r"\n\s*\n", text.replace("\r\n", "\n")):
++        lines = []
++        for line in block.split("\n"):
++            line = re.sub(r"\s+", " ", line).strip().lstrip(".,;:!? ")
++            if not line:
++                continue
++            if not re.search(r"[,.;:!?…]", line[:-1]):
++                line = _FINAL.sub(r"\1.", line)
++                line = _BEFORE.sub(", ", line)
++            if not line.endswith(_END):
++                line += "."
++            lines.append(line)
++        if lines:
++            out.append(" ".join(lines))
++    return "\n\n".join(out)
++
++
++@dataclass
++class VoiceStyleProfile:
++    """How a reference speaker paces themself. Built once per clip and cached next to it."""
++
++    version: int
++    sig: list[int]
++    duration_s: float
++    voice_activity_ratio: float
++    pause_count: int
++    pause_ms: dict[str, int]  # clause, sentence, strong, paragraph; empty when too few pauses were measured
++
++    @classmethod
++    def from_audio(cls, x: np.ndarray, sr: int, sig: list[int] | None = None) -> VoiceStyleProfile:
++        hop = max(1, sr // 100)
++        n = len(x) // hop
++        pauses: list[int] = []
++        ratio = 0.0
++        if n:
++            rms = np.sqrt(np.mean(np.square(x[: n * hop].reshape(n, hop)), axis=1))
++            db = 20 * np.log10(rms + 1e-9)
++            speech = db > np.percentile(db, 95) - 30
++            idx = np.flatnonzero(speech)
++            if len(idx):
++                ratio = float(speech[idx[0] : idx[-1] + 1].mean())
++                pauses = [int(g - 1) * 10 for g in np.diff(idx) if 100 <= (g - 1) * 10 <= 2000]
++        ms = {}
++        if len(pauses) >= MIN_PAUSES:
++            q = np.percentile(pauses, [25, 50, 75, 90])
++            ms = {k: int(v) for k, v in zip(("clause", "sentence", "strong", "paragraph"), q, strict=True)}
++        return cls(PROFILE_VERSION, sig or [], round(len(x) / sr, 3), round(ratio, 3), len(pauses), ms)
++
++    @classmethod
++    def load(cls, ref: str | Path) -> VoiceStyleProfile:
++        """The profile of the voice whose reference is ``ref``. The longer media pool beside it is preferred."""
++        ref = Path(ref)
++        pool = ref.with_name("reference_media.wav")
++        clip = pool if pool.is_file() else ref
++        st = clip.stat()
++        sig = [st.st_mtime_ns, st.st_size]
++        cache = clip.with_name(clip.stem + ".style.json")
++        try:
++            got = cls(**json.loads(cache.read_text(encoding="utf-8")))
++            if got.version == PROFILE_VERSION and got.sig == sig:
++                return got
++        except (OSError, ValueError, TypeError):
++            pass
++        x, sr = sf.read(clip, dtype="float32", always_2d=True)
++        got = cls.from_audio(x.mean(axis=1), sr, sig)
++        try:
++            cache.write_text(json.dumps(asdict(got), indent=1), encoding="utf-8")
++        except OSError:
++            pass  # a read-only voice folder only costs the re-analysis
++        return got
++
++
++def pause_for(text: str, fallback: int, profile: VoiceStyleProfile) -> int:
++    """The speaker's own pause for how this segment ends; ``fallback`` when the profile cannot say."""
++    if not profile.pause_ms:
++        return fallback
++    end = text.rstrip("\"'”’»)] ")[-1:]
++    if end in (",", ";", ":"):
++        kind = "clause"
++    elif end in ("!", "?", "…"):
++        kind = "strong"
++    elif end == ".":
++        kind = "sentence"
++    else:
++        return fallback  # cut inside a sentence: keep the engine's own short gap
++    # An engine pause longer than its sentence pause marks a paragraph end.
++    if kind != "clause" and fallback >= 480:
++        kind = "paragraph"
++    return profile.pause_ms[kind]
++
++
++def apply_pauses(segs: list, profile: VoiceStyleProfile) -> list:
++    """The same ``Segment`` tuples with the speaker's pauses."""
++    return [s._replace(pause=pause_for(s.text, s.pause, profile)) for s in segs]
++
++
++def tight_enabled(lang: str) -> bool:
++    return lang == "vi" and os.environ.get("MIMVOX_VI_TIGHT", "") == "1"
++
++
++LEAD_MS, TAIL_MS = 40, 100  # silence always kept before and after speech, so no sound is clipped
++MIN_GAP_MS = 150  # shorter gaps are stop consonants, not pauses
++
++
++def _speech_runs(x: np.ndarray, sr: int) -> list[tuple[int, int]]:
++    """Sample spans of sound, split at gaps of at least MIN_GAP_MS. The threshold is relative to the clip's own
++    level, low enough that breaths, fricatives and decaying finals count as sound."""
++    hop = max(1, sr // 100)
++    n = len(x) // hop
++    if not n:
++        return []
++    rms = np.sqrt(np.mean(np.square(x[: n * hop].reshape(n, hop)), axis=1))
++    db = 20 * np.log10(rms + 1e-9)
++    # 35 dB under the loud frames, raised above the noise floor of a recording (never closer than 25 dB to speech)
++    loud, floor = np.percentile(db, 95), np.percentile(db, 2)
++    idx = np.flatnonzero(db > max(loud - 35, min(floor + 10, loud - 25), -70))
++    if not len(idx):
++        return []
++    cuts = np.flatnonzero((np.diff(idx) - 1) * 10 >= MIN_GAP_MS)
++    starts = [idx[0], *idx[cuts + 1]]
++    ends = [*idx[cuts], idx[-1]]
++    return [(int(a) * hop, (int(b) + 1) * hop) for a, b in zip(starts, ends, strict=True)]
++
++
++def silences_ms(x: np.ndarray, sr: int) -> list[int]:
++    """The pauses inside a clip."""
++    runs = _speech_runs(x, sr)
++    return [round((b[0] - a[1]) * 1000 / sr) for a, b in zip(runs, runs[1:])]
++
++
++def pace_targets(existing: list[int], reference: list[int]) -> list[int]:
++    """One target per pause, by rank: the k-th shortest gets the reference's value at the same quantile, so the
++    result keeps the reference's variety instead of one fixed length. A pause is only ever shortened here."""
++    if not existing or not reference:
++        return list(existing)
++    order = np.argsort(existing, kind="stable")
++    wanted = np.quantile(reference, (np.arange(len(existing)) + 0.5) / len(existing))
++    out = list(existing)
++    for rank, i in enumerate(order):
++        out[i] = min(existing[i], int(wanted[rank]))
++    return out
++
++
++def reshape_pauses(x: np.ndarray, sr: int, targets: list[int], fade_in_ms: int = 60, fade_out_ms: int = 120):
++    """``x`` with its k-th pause cut to ``targets[k]`` ms (never below the kept margins), edges trimmed to the
++    margins. Only the middle of a silence is removed; a pause already at its target is copied unchanged."""
++    runs = _speech_runs(x, sr)
++    if not runs:
++        return x
++    lead, tail = sr * LEAD_MS // 1000, sr * TAIL_MS // 1000
++
++    def fade(part: np.ndarray, ms: int, out: bool) -> None:
++        n = min(len(part), sr * ms // 1000)
++        if n:
++            ramp = (0.5 - 0.5 * np.cos(np.linspace(0, np.pi, n))).astype(part.dtype)
++            if out:
++                part[len(part) - n :] *= ramp[::-1]
++            else:
++                part[:n] *= ramp
++
++    pieces: list[np.ndarray] = []
++    at = max(0, runs[0][0] - lead)
++    cut_before = True  # the start of the clip is a cut too
++    for k, (a, b) in enumerate(zip(runs, runs[1:])):
++        gap = b[0] - a[1]
++        want = max(lead + tail, sr * targets[k] // 1000) if k < len(targets) else gap
++        if want >= gap:
++            continue
++        part = np.array(x[at : a[1] + tail])
++        if cut_before:
++            fade(part, fade_in_ms, out=False)
++        fade(part, fade_out_ms, out=True)
++        pieces += [part, np.zeros(want - tail - lead, x.dtype)]
++        at, cut_before = b[0] - lead, True
++    part = np.array(x[at : min(len(x), runs[-1][1] + tail)])
++    if cut_before:
++        fade(part, fade_in_ms, out=False)
++    fade(part, fade_out_ms, out=True)
++    return np.concatenate([*pieces, part])
++
++
++def join_pause_ms(target_ms: int) -> int:
++    """Silence to insert between two reshaped chunks: max(0, target - what the margins already give)."""
++    return max(0, target_ms - LEAD_MS - TAIL_MS)
++
++
++def reference_pauses(ref: str | Path) -> list[int]:
++    """The pauses of this voice's longest recording, the source of every live pause target."""
++    ref = Path(ref)
++    pool = ref.with_name("reference_media.wav")
++    x, sr = sf.read(pool if pool.is_file() else ref, dtype="float32", always_2d=True)
++    return silences_ms(x.mean(axis=1), sr)
++
++
++def shape_chunk(x: np.ndarray, sr: int, reference: list[int]) -> tuple[np.ndarray, int]:
++    """One generated chunk and the silence to append to it. Inner pauses are capped at the speaker's 90th
++    percentile; the join gets only what the kept margins lack to reach the speaker's median."""
++    if not reference:
++        return x, -1
++    cap = int(np.percentile(reference, 90))
++    x = reshape_pauses(x, sr, [min(p, cap) for p in silences_ms(x, sr)])
++    return x, join_pause_ms(int(np.median(reference)))
++
++
++def add_room_tone(
++    x: np.ndarray, sr: int, reference: np.ndarray, seed: int = 0, gain_db: float = 0.0
++) -> np.ndarray:
++    """``x`` over a steady noise bed with the level and spectrum of the quietest moments of ``reference`` (same
++    sample rate), so a pause sounds like the room and not like the signal being switched off."""
++    size = 1024
++    frames = np.lib.stride_tricks.sliding_window_view(reference, size)[:: size // 2]
++    rms = np.sqrt(np.mean(np.square(frames), axis=1))
++    frames, rms = frames[rms > 1e-6], rms[rms > 1e-6]  # digital silence says nothing about the room
++    if not len(rms):
++        return x
++    quiet = frames[rms <= np.percentile(rms, 5)]
++    window = np.hanning(size)
++    magnitude = np.sqrt(np.mean(np.square(np.abs(np.fft.rfft(quiet * window, axis=1))), axis=0))
++    rng = np.random.default_rng(seed)  # seeded: the same file every run
++    hop = size // 2
++    bed = np.zeros(len(x) + size)
++    for at in range(0, len(x), hop):
++        phase = np.exp(2j * np.pi * rng.random(len(magnitude)))
++        # sine window on both sides of the overlap keeps the noise power constant
++        bed[at : at + size] += np.fft.irfft(magnitude * phase, size) * np.sin(np.pi * np.arange(size) / size)
++    bed = bed[: len(x)]
++    want = np.sqrt(np.mean(np.square(quiet)))
++    bed *= want / (np.sqrt(np.mean(np.square(bed))) + 1e-12)
++    # match the reference's loudness relation: its room relative to its speech, applied to x's speech
++    bed *= np.percentile(np.abs(x), 99) / (np.percentile(np.abs(reference), 99) + 1e-12)
++    return (x + bed * 10 ** (gain_db / 20)).astype(x.dtype)
++
++
++_PHRASE = re.compile(r"(?<=[,;:])\s+|\s+(?=(?:nhưng mà|xong rồi|cho nên|thế nên|tại vì|bởi vì|hoặc là|và nó)(?!\w))")
++
++
++def chunk_syllables() -> int:
++    """Largest chunk in syllables (``MIMVOX_VI_CHUNK_SYLLABLES``); 0 keeps the engine's own segmentation."""
++    value = os.environ.get("MIMVOX_VI_CHUNK_SYLLABLES", "")
++    return int(value) if value.isdigit() else 0
++
++
++def chunk_text(sentences: list[str], most: int) -> list[str]:
++    """Whole sentences packed to at most ``most`` syllables (written words). Only a sentence that is itself too long
++    is cut, at a comma or a connective, never inside a phrase."""
++    units: list[str] = []
++    for sentence in sentences:
++        if len(sentence.split()) <= most:
++            units.append(sentence)
++            continue
++        part = ""
++        for phrase in _PHRASE.split(sentence):
++            if part and len(part.split()) + len(phrase.split()) > most:
++                units.append(part)
++                part = phrase
++            else:
++                part = f"{part} {phrase}".strip()
++        units.append(part)
++    chunks: list[str] = []
++    for unit in units:
++        if chunks and len(chunks[-1].split()) + len(unit.split()) <= most:
++            chunks[-1] += " " + unit
++        else:
++            chunks.append(unit)
++    return chunks
+diff --git a/engine/tests/test_vi_post.py b/engine/tests/test_vi_post.py
+new file mode 100644
+index 0000000..f268b69
+--- /dev/null
++++ b/engine/tests/test_vi_post.py
+@@ -0,0 +1,54 @@
++import numpy as np
++import pytest
++
++from mimvox_engine import vi_post as post
++
++SR = 16000
++CFG = post.PostConfig()
++
++
++def tone(s):
++    return 0.3 * np.sin(2 * np.pi * 220 * np.arange(int(s * SR)) / SR)
++
++
++def noise(s, level):
++    return np.random.default_rng(0).normal(0, level, int(s * SR))
++
++
++def test_silence_of_both_chunks_counts_and_nothing_is_added_on_top():
++    a = np.concatenate([tone(0.5), np.zeros(int(0.5 * SR))])
++    b = np.concatenate([np.zeros(int(0.5 * SR)), tone(0.5)])
++    x, joins = post.concatenate([a, b], SR, CFG)
++    y, log = post.shape_pauses(x, SR, ["sentence"], joins, CFG)
++    (start, end), = post.find_pauses(y, SR, CFG)
++    assert 0.21 <= end - start <= 0.33 and log[0]["join"]
++
++
++def test_a_short_pause_is_lengthened_only_at_a_join():
++    x = np.concatenate([tone(0.5), np.zeros(int(0.16 * SR)), tone(0.5)])
++    assert len(post.shape_pauses(x, SR, ["sentence"], [], CFG)[0]) == len(x)
++    y = post.shape_pauses(x, SR, ["sentence"], [0.58], CFG)[0]
++    assert len(y) > len(x)
++
++
++def test_sound_above_the_removable_level_is_never_cut():
++    breath = noise(0.6, 0.008)  # about -42 dBFS: a pause, but not removable
++    x = np.concatenate([tone(0.5), breath, tone(0.5)])
++    y = post.shape_pauses(x, SR, ["sentence"], [], CFG)[0]
++    assert np.array_equal(x, y)
++
++
++def test_pauses_of_one_kind_keep_their_order():
++    assert post.target_ms("sentence", 600, 0.0, CFG) < post.target_ms("sentence", 900, 1.0, CFG) <= 320
++    assert post.target_ms("sentence", 250, 0.0, CFG) == 250
++
++
++def test_sound_in_a_pause_is_lowered_and_speech_is_not_touched():
++    x = np.concatenate([tone(0.5), noise(0.25, 0.008), tone(0.5)])
++    cfg = post.PostConfig(min_pause_ms=150)
++    found = post.find_breaths(x, SR, cfg)
++    assert len(found) == 1 and 0.52 <= found[0]["start"] and found[0]["end"] <= 0.73
++    y = post.attenuate(x, SR, [{**found[0], "confidence": "high"}], cfg)
++    assert np.array_equal(y[:8000], x[:8000]) and np.array_equal(y[12000:], x[12000:])
++    assert np.std(y[9200:10800]) / np.std(x[9200:10800]) == pytest.approx(10 ** (-4 / 20), abs=0.02)
++    assert post.find_breaths(tone(1.0), SR, cfg) == []
+diff --git a/engine/tests/test_vi_prosody.py b/engine/tests/test_vi_prosody.py
+new file mode 100644
+index 0000000..6423c76
+--- /dev/null
++++ b/engine/tests/test_vi_prosody.py
+@@ -0,0 +1,114 @@
++import numpy as np
++import pytest
++
++from mimvox_engine import tts, vi_prosody
++from mimvox_engine.tts import Segment
++
++
++@pytest.mark.parametrize("word", ["đẹp", "một", "được", "nữa", "thơ"])
++def test_vietnamese_word_before_a_period_ends_the_sentence(word):
++    assert len(tts._split_sentences(f"Cái này {word}. Cái kia cũng vậy.")) == 2
++
++
++def test_initials_are_still_not_a_sentence_end():
++    assert tts._split_sentences("J. Smith came.") == ["J. Smith came."]
++
++
++def test_prepare_text_only_changes_punctuation_and_layout():
++    text = "các bạn ơi màu đỏ này đẹp lắm nha mình thích nhưng mà hơi đắt\n.Cái này rẻ"
++    got = vi_prosody.prepare_text(text)
++    strip = lambda s: [w.strip(".,") for w in s.split() if w.strip(".,")]
++    assert strip(got) == strip(text)
++    assert "ơi." in got and "nha." in got and "thích, nhưng mà" in got
++
++
++def test_punctuated_line_is_left_alone_and_blank_line_stays_a_paragraph():
++    assert vi_prosody.prepare_text("Xin chào ạ bạn nhé, đi đâu?\n\nVề.") == "Xin chào ạ bạn nhé, đi đâu?\n\nVề."
++
++
++def tone(seconds, sr=16000):
++    return 0.3 * np.sin(2 * np.pi * 220 * np.arange(int(seconds * sr)) / sr)
++
++
++def test_profile_measures_the_speakers_pauses():
++    parts = []
++    for gap in (0.15, 0.2, 0.3, 0.4, 0.5):
++        parts += [tone(0.5), np.zeros(int(gap * 16000))]
++    profile = vi_prosody.VoiceStyleProfile.from_audio(np.concatenate([*parts, tone(0.5)]), 16000)
++    assert profile.pause_count == 5
++    assert profile.pause_ms["clause"] < profile.pause_ms["sentence"] < profile.pause_ms["paragraph"]
++
++
++def test_too_few_pauses_keep_the_engine_pauses():
++    profile = vi_prosody.VoiceStyleProfile.from_audio(tone(2), 16000)
++    segs = [Segment("Một.", 200), Segment("Hai.", 480)]
++    assert vi_prosody.apply_pauses(segs, profile) == segs
++
++
++def test_flag_is_off_by_default(monkeypatch):
++    monkeypatch.delenv("MIMVOX_VI_PROSODY", raising=False)
++    assert not vi_prosody.enabled("vi")
++    monkeypatch.setenv("MIMVOX_VI_PROSODY", "1")
++    assert vi_prosody.enabled("vi") and not vi_prosody.enabled("en")
++    assert not vi_prosody.pauses_enabled("vi")
++
++
++def clip(*gaps, sr=16000):
++    parts = [tone(0.5)]
++    for g in gaps:
++        parts += [np.zeros(int(g * sr)), tone(0.5)]
++    return np.concatenate(parts)
++
++
++def test_pauses_are_measured_and_stop_gaps_ignored():
++    assert vi_prosody.silences_ms(clip(0.1, 0.3, 1.0), 16000) == pytest.approx([300, 1000], abs=20)
++
++
++def test_reshape_hits_each_target_and_never_lengthens():
++    y = vi_prosody.reshape_pauses(clip(0.3, 1.0, 0.2), 16000, [300, 400, 800])
++    assert vi_prosody.silences_ms(y, 16000) == pytest.approx([300, 400, 200], abs=30)
++
++
++def test_reshape_leaves_speech_and_short_gaps_untouched():
++    x = clip(0.1)
++    y = vi_prosody.reshape_pauses(x, 16000, [])
++    assert np.array_equal(x[2000:-2000], y[2000:-2000])
++
++
++def test_pace_targets_keep_the_references_variety():
++    got = vi_prosody.pace_targets([900, 700, 800], [150, 300, 600])
++    assert got[1] < got[2] < got[0] and len(set(got)) == 3
++    assert vi_prosody.pace_targets([100], [500]) == [100]
++
++
++def test_silence_only_audio_is_left_alone():
++    x = np.zeros(16000)
++    assert np.array_equal(vi_prosody.reshape_pauses(x, 16000, [100]), x)
++
++
++def test_consecutive_lines_stay_one_paragraph():
++    got = vi_prosody.prepare_text("\n".join(["một hai ba bốn năm sáu"] * 12))
++    assert "\n" not in got
++    assert all(s.pause == 200 for s in tts.segment_text(got, lambda t: len(t))[:-1])
++
++
++def test_pauses_are_found_over_a_noise_floor():
++    x = clip(0.3) + np.random.default_rng(0).normal(0, 0.004, len(clip(0.3)))  # about -36 dB under the tone
++    assert vi_prosody.silences_ms(x, 16000) == pytest.approx([300], abs=20)
++
++
++def test_room_tone_fills_silence_without_touching_loud_speech():
++    ref = clip(0.3) + np.random.default_rng(1).normal(0, 0.004, len(clip(0.3)))
++    x = clip(0.5)
++    y = vi_prosody.add_room_tone(x, 16000, ref)
++    gap = slice(int(0.6 * 16000), int(0.9 * 16000))
++    assert 0.002 < np.std(y[gap]) < 0.008
++    assert np.abs(y - x).max() < 0.03
++
++
++def test_chunks_keep_sentences_whole_and_within_the_limit():
++    sentences = ["một hai ba bốn.", "năm sáu bảy.", "a b c d e f, g h i j nhưng mà k l m n."]
++    got = vi_prosody.chunk_text(sentences, 8)
++    assert got[0] == "một hai ba bốn. năm sáu bảy."
++    assert all(len(c.split()) <= 8 for c in got)
++    assert " ".join(got).split() == " ".join(sentences).split()

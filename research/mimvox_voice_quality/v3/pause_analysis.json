@@ -1,0 +1,243 @@
+{
+ "method": "pauses = gaps >=150 ms under (p95 frame level - 35 dB); speech time checked with Silero VAD",
+ "v2_joins": [
+  {
+   "join": 1,
+   "model_trailing_ms": 130,
+   "inserted_ms": 200,
+   "model_leading_ms": 110,
+   "total_ms": 440
+  },
+  {
+   "join": 2,
+   "model_trailing_ms": 150,
+   "inserted_ms": 200,
+   "model_leading_ms": 100,
+   "total_ms": 450
+  },
+  {
+   "join": 3,
+   "model_trailing_ms": 110,
+   "inserted_ms": 480,
+   "model_leading_ms": 110,
+   "total_ms": 700
+  },
+  {
+   "join": 4,
+   "model_trailing_ms": 130,
+   "inserted_ms": 480,
+   "model_leading_ms": 110,
+   "total_ms": 720
+  },
+  {
+   "join": 5,
+   "model_trailing_ms": 200,
+   "inserted_ms": 480,
+   "model_leading_ms": 130,
+   "total_ms": 810
+  },
+  {
+   "join": 6,
+   "model_trailing_ms": 170,
+   "inserted_ms": 480,
+   "model_leading_ms": 110,
+   "total_ms": 760
+  },
+  {
+   "join": 7,
+   "model_trailing_ms": 160,
+   "inserted_ms": 480,
+   "model_leading_ms": 110,
+   "total_ms": 750
+  }
+ ],
+ "reference_by_kind_ms": {
+  "sentence": [
+   170,
+   640,
+   440
+  ],
+  "phrase": [],
+  "between_words": [
+   210,
+   180,
+   510,
+   370,
+   330
+  ]
+ },
+ "variants": {
+  "reference": {
+   "duration_s": 43.76,
+   "pauses_ms": [
+    210,
+    180,
+    510,
+    170,
+    370,
+    330,
+    640,
+    440
+   ],
+   "count": 8,
+   "per_min": 11.0,
+   "mean_ms": 356,
+   "median_ms": 350,
+   "max_ms": 640,
+   "std_ms": 158,
+   "silero_speech_s": 40.64,
+   "speech_ratio": 0.929,
+   "distance_to_reference_ms": 0.0
+  },
+  "V1": {
+   "duration_s": 45.48,
+   "pauses_ms": [
+    450,
+    470,
+    510,
+    440,
+    520,
+    460
+   ],
+   "count": 6,
+   "per_min": 7.9,
+   "mean_ms": 475,
+   "median_ms": 465,
+   "max_ms": 520,
+   "std_ms": 30,
+   "silero_speech_s": 42.78,
+   "speech_ratio": 0.941,
+   "distance_to_reference_ms": 148.8
+  },
+  "V2": {
+   "duration_s": 47.27,
+   "pauses_ms": [
+    440,
+    450,
+    710,
+    720,
+    810,
+    760,
+    740
+   ],
+   "count": 7,
+   "per_min": 8.9,
+   "mean_ms": 661,
+   "median_ms": 720,
+   "max_ms": 810,
+   "std_ms": 140,
+   "silero_speech_s": 42.62,
+   "speech_ratio": 0.902,
+   "distance_to_reference_ms": 305.2
+  },
+  "V3-A": {
+   "duration_s": 44.47,
+   "pauses_ms": [
+    240,
+    250,
+    230,
+    240,
+    330,
+    280,
+    260
+   ],
+   "count": 7,
+   "per_min": 9.4,
+   "mean_ms": 261,
+   "median_ms": 250,
+   "max_ms": 330,
+   "std_ms": 32,
+   "silero_speech_s": 42.59,
+   "speech_ratio": 0.958,
+   "distance_to_reference_ms": 132.0,
+   "energy_kept_vs_source": 1.0,
+   "silero_speech_change_s": -0.03
+  },
+  "V3-B": {
+   "duration_s": 46.17,
+   "pauses_ms": [
+    440,
+    450,
+    550,
+    550,
+    560,
+    550,
+    560
+   ],
+   "count": 7,
+   "per_min": 9.1,
+   "mean_ms": 523,
+   "median_ms": 550,
+   "max_ms": 560,
+   "std_ms": 49,
+   "silero_speech_s": 42.34,
+   "speech_ratio": 0.917,
+   "distance_to_reference_ms": 186.6,
+   "energy_kept_vs_source": 1.0,
+   "silero_speech_change_s": -0.28
+  },
+  "V3-C": {
+   "duration_s": 44.98,
+   "pauses_ms": [
+    180,
+    200,
+    270,
+    350,
+    580,
+    490,
+    410
+   ],
+   "count": 7,
+   "per_min": 9.3,
+   "mean_ms": 354,
+   "median_ms": 350,
+   "max_ms": 580,
+   "std_ms": 138,
+   "silero_speech_s": 42.5,
+   "speech_ratio": 0.945,
+   "distance_to_reference_ms": 32.7,
+   "energy_kept_vs_source": 1.0,
+   "silero_speech_change_s": -0.12
+  },
+  "V3-D": {
+   "duration_s": 45.23,
+   "pauses_ms": [
+    440,
+    460,
+    520,
+    540,
+    480
+   ],
+   "count": 5,
+   "per_min": 6.6,
+   "mean_ms": 488,
+   "median_ms": 480,
+   "max_ms": 540,
+   "std_ms": 37,
+   "silero_speech_s": 42.59,
+   "speech_ratio": 0.942,
+   "distance_to_reference_ms": 156.8
+  },
+  "V3-Final": {
+   "duration_s": 44.38,
+   "pauses_ms": [
+    180,
+    220,
+    440,
+    540,
+    350
+   ],
+   "count": 5,
+   "per_min": 6.8,
+   "mean_ms": 346,
+   "median_ms": 350,
+   "max_ms": 540,
+   "std_ms": 134,
+   "silero_speech_s": 42.24,
+   "speech_ratio": 0.952,
+   "distance_to_reference_ms": 31.3,
+   "energy_kept_vs_source": 1.0,
+   "silero_speech_change_s": -0.35
+  }
+ }
+}

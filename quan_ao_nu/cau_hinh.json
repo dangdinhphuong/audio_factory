@@ -1,0 +1,17 @@
+{
+  "thu_muc_kich_ban": "kich_ban",
+  "file_kich_ban": "",
+  "giong": "nu_ugc_01",
+  "engine_src": "cong_cu/engine",
+  "model_dir": "models/omnivoice",
+  "whisper": "large-v3-turbo",
+  "thiet_bi": "cpu",
+  "seed": 1234,
+  "so_buoc": 32,
+  "am_tiet_moi_doan": 60,
+  "toc_do": {"chậm": 0.88, "nhanh": 1.12},
+  "nhan_them_db": 1.5,
+  "giam_tieng_tho": true,
+  "tieng_nen_db": -12,
+  "hau_ky": {"removable_db": -46.0, "breath_attenuation_db": 4.0, "crossfade_ms": 10, "max_normal_pause_ms": 420}
+}
